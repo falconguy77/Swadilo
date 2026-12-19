@@ -1,0 +1,337 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net: Default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================
+    // REUSABLE HARDENED PRIMITIVES
+    // =========================================================
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'falcon.guy.77@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidTime(val) {
+      return val is string && val.size() == 5 && val.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$');
+    }
+
+    function isValidDaysList(days) {
+      return days is list
+        && days.size() >= 1
+        && days.size() <= 7
+        && days[0] is string
+        && days.hasOnly(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']);
+    }
+
+    function isValidCuisine(cuisine) {
+      return cuisine is string
+        && cuisine.size() <= 40
+        && cuisine in [
+          'Nepali', 'Newari', 'Thakali', 'Momo & Tibetan', 'Grill & Sekuwa',
+          'Maithili & Indian', 'Biryani & Tandoor', 'Bakery & Cafe',
+          'Italian', 'Japanese', 'Levantine', 'Burgers', 'Mexican',
+          'Bakery & Brunch', 'Bistro', 'Thai'
+        ];
+    }
+
+    // =========================================================
+    // VALIDATION BLUEPRINTS (ANTI-UPDATE-GAP)
+    // =========================================================
+
+    function isValidAdminRecord(data) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'createdAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.createdAt is timestamp;
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'membershipActive', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'membershipActive', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && data.role is string && data.role in ['consumer', 'partner']
+        && data.membershipActive is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRestaurant(data) {
+      return data.keys().hasAll([
+          'id', 'name', 'cuisine', 'neighborhood', 'address', 'description',
+          'lat', 'lng', 'imageUrl', 'accentTheme', 'openDays', 'openTime',
+          'closeTime', 'status', 'ownerId', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'name', 'cuisine', 'neighborhood', 'address', 'description',
+          'lat', 'lng', 'imageUrl', 'accentTheme', 'openDays', 'openTime',
+          'closeTime', 'status', 'ownerId', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 100
+        && isValidCuisine(data.cuisine)
+        && data.neighborhood is string && data.neighborhood.size() >= 2 && data.neighborhood.size() <= 80
+        && data.address is string && data.address.size() >= 5 && data.address.size() <= 180
+        && data.description is string && data.description.size() >= 10 && data.description.size() <= 500
+        && data.lat is number && data.lat >= -90 && data.lat <= 90
+        && data.lng is number && data.lng >= -180 && data.lng <= 180
+        && data.imageUrl is string && data.imageUrl.size() <= 300
+        && data.accentTheme is string && data.accentTheme.size() >= 1 && data.accentTheme.size() <= 40
+        && isValidDaysList(data.openDays)
+        && isValidTime(data.openTime)
+        && isValidTime(data.closeTime)
+        && data.status is string && data.status in ['pending', 'approved', 'rejected']
+        && isValidId(data.ownerId)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDeal(data) {
+      return data.keys().hasAll([
+          'id', 'restaurantId', 'ownerId', 'restaurantName', 'title', 'shortLabel',
+          'description', 'exclusions', 'allowedDays', 'validHoursStart',
+          'validHoursEnd', 'cooldownDays', 'isActive', 'restaurantApproved',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'restaurantId', 'ownerId', 'restaurantName', 'title', 'shortLabel',
+          'description', 'exclusions', 'allowedDays', 'validHoursStart',
+          'validHoursEnd', 'cooldownDays', 'isActive', 'restaurantApproved',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.restaurantId)
+        && isValidId(data.ownerId)
+        && data.restaurantName is string && data.restaurantName.size() >= 2 && data.restaurantName.size() <= 100
+        && data.title is string && data.title.size() >= 3 && data.title.size() <= 100
+        && data.shortLabel is string && data.shortLabel.size() >= 2 && data.shortLabel.size() <= 24
+        && data.description is string && data.description.size() >= 10 && data.description.size() <= 500
+        && data.exclusions is string && data.exclusions.size() >= 3 && data.exclusions.size() <= 400
+        && isValidDaysList(data.allowedDays)
+        && isValidTime(data.validHoursStart)
+        && isValidTime(data.validHoursEnd)
+        && data.cooldownDays is int && data.cooldownDays >= 1 && data.cooldownDays <= 365
+        && data.isActive is bool
+        && data.restaurantApproved is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+
+    // =========================================================
+    // COLLECTION RULES
+    // =========================================================
+
+    match /admins/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(userId) && isValidAdminRecord(incoming())
+        && incoming().uid == userId && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isVerified()
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && isOwner(userId)
+        && incoming().uid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (incoming().role == 'consumer' && incoming().membershipActive == false)
+        );
+
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            isOwner(userId)
+            && incoming().email == existing().email
+            && incoming().role == existing().role
+            && incoming().membershipActive == existing().membershipActive
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    match /restaurants/{restaurantId} {
+      allow get: if isValidId(restaurantId) && (
+        resource == null
+        || existing().status == 'approved'
+        || isAdmin()
+        || (isSignedIn() && existing().ownerId == request.auth.uid)
+      );
+
+      allow list: if existing().status == 'approved'
+        || isAdmin()
+        || (isSignedIn() && existing().ownerId == request.auth.uid);
+
+      allow create: if isVerified()
+        && isValidId(restaurantId)
+        && isValidRestaurant(incoming())
+        && incoming().id == restaurantId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().status in ['pending', 'approved']) ||
+          (incoming().ownerId == request.auth.uid && incoming().status == 'pending')
+        );
+
+      allow update: if isVerified()
+        && isValidId(restaurantId)
+        && isValidRestaurant(incoming())
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            existing().ownerId == request.auth.uid
+            && incoming().status == existing().status
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'cuisine', 'neighborhood', 'address', 'description',
+              'lat', 'lng', 'imageUrl', 'accentTheme', 'openDays',
+              'openTime', 'closeTime', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(restaurantId);
+    }
+
+    match /deals/{dealId} {
+      allow get: if isValidId(dealId) && (
+        resource == null
+        || (existing().isActive == true && existing().restaurantApproved == true)
+        || isAdmin()
+        || (isSignedIn() && existing().ownerId == request.auth.uid)
+      );
+
+      allow list: if (existing().isActive == true && existing().restaurantApproved == true)
+        || isAdmin()
+        || (isSignedIn() && existing().ownerId == request.auth.uid);
+
+      allow create: if isVerified()
+        && isValidId(dealId)
+        && isValidDeal(incoming())
+        && incoming().id == dealId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/restaurants/$(incoming().restaurantId))
+        && (
+          isAdmin() ||
+          (
+            incoming().ownerId == request.auth.uid
+            && get(/databases/$(database)/documents/restaurants/$(incoming().restaurantId)).data.ownerId == request.auth.uid
+            && incoming().restaurantApproved == (get(/databases/$(database)/documents/restaurants/$(incoming().restaurantId)).data.status == 'approved')
+          )
+        );
+
+      allow update: if isVerified()
+        && isValidId(dealId)
+        && isValidDeal(incoming())
+        && incoming().id == existing().id
+        && incoming().restaurantId == existing().restaurantId
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            existing().ownerId == request.auth.uid
+            && incoming().restaurantApproved == existing().restaurantApproved
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'restaurantName', 'title', 'shortLabel', 'description', 'exclusions',
+              'allowedDays', 'validHoursStart', 'validHoursEnd', 'cooldownDays',
+              'isActive', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isVerified() && isValidId(dealId) && (isAdmin() || existing().ownerId == request.auth.uid);
+    }
+
+    match /redemptions/{redemptionId} {
+      allow get: if isSignedIn() && isValidId(redemptionId) && (
+        resource == null
+        || existing().userId == request.auth.uid
+        || existing().restaurantOwnerId == request.auth.uid
+        || isAdmin()
+      );
+
+      allow list: if isSignedIn() && (
+        existing().userId == request.auth.uid
+        || existing().restaurantOwnerId == request.auth.uid
+        || isAdmin()
+      );
+
+      // Authoritative redemptions and atomic locks live strictly on the backend server.
+      allow create, update, delete: if false;
+    }
+
+    match /cooldowns/{cooldownId} {
+      allow get: if isSignedIn() && isValidId(cooldownId) && (
+        resource == null
+        || existing().userId == request.auth.uid
+        || existing().restaurantOwnerId == request.auth.uid
+        || isAdmin()
+      );
+
+      allow list: if isSignedIn() && (
+        existing().userId == request.auth.uid
+        || existing().restaurantOwnerId == request.auth.uid
+        || isAdmin()
+      );
+
+      // Cooldown windows are strictly managed server-side inside atomic verification transactions.
+      allow create, update, delete: if false;
+    }
+  }
+}
