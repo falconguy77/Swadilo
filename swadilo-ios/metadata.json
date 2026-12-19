@@ -1,0 +1,6 @@
+{
+  "name": "TablePass",
+  "description": "Hyperlocal dining-deals web app connecting neighborhood diners with exclusive 2-for-1 restaurant offers, instant QR redemptions, partner verification, and admin moderation.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -167,7 +167,7 @@ app.use(
     frameguard: false,
     crossOriginOpenerPolicy: { policy: 'same-origin-allow-popups' },
     crossOriginEmbedderPolicy: false,
-    contentSecurityPolicy: config.isProduction
+    contentSecurityPolicy: config.isProduction && process.env.ALLOW_HTTP !== '1'
       ? {
           directives: {
             defaultSrc: ["'self'"],
@@ -187,7 +187,7 @@ app.use(
           },
         }
       : false,
-    hsts: config.isProduction ? { maxAge: 31536000, includeSubDomains: true } : false,
+    hsts: config.isProduction && process.env.ALLOW_HTTP !== '1' ? { maxAge: 31536000, includeSubDomains: true } : false,
   })
 );
 
